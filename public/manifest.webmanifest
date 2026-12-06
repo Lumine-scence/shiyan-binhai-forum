@@ -1,0 +1,14 @@
+{
+  "name": "实验滨海论坛",
+  "short_name": "实验滨海",
+  "description": "天津市实验中学滨海学校校内论坛：发帖、看公告、找同学、打榜单。",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6faf7",
+  "theme_color": "#00843d",
+  "lang": "zh-CN",
+  "icons": [
+    { "src": "/icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

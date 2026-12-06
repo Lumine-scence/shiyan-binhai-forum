@@ -1,0 +1,36 @@
+# 依赖与构建产物
+node_modules/
+.next/
+out/
+build/
+dist/
+
+# 数据库：含用户数据，绝不入库
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/*
+!data/.gitkeep
+
+# 环境变量
+.env
+.env.*
+!.env.example
+
+# 日志与系统文件
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+
+# 编辑器
+.idea/
+.vscode/
+
+# 本地临时
+pnpm-lock.yaml.disabled
+*.bak
+*.seed
