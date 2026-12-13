@@ -1,5 +1,6 @@
+import crypto from 'node:crypto';
 import { db } from '@/lib/db';
-import { currentUser, jsonError, isAdmin, publicUser } from '@/lib/auth';
+import { currentUser, jsonError, isAdmin, publicUser, hashPassword } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -59,6 +60,19 @@ export async function PATCH(req) {
     if (target.role === role) return Response.json({ ok: true, role, unchanged: true });
     d.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, target.id);
     return Response.json({ ok: true, role });
+  }
+
+  // 重置密码：8 位小写字母，只在这次响应里返回明文
+  if (action === 'resetpwd') {
+    if (target.role === 'admin') return jsonError('不能重置其他管理员的密码', 403);
+    const chars = 'abcdefghijklmnopqrstuvwxyz';
+    const bytes = crypto.randomBytes(8);
+    let password = '';
+    for (const b of bytes) password += chars[b % 26];
+    d.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(password), target.id);
+    // 重置后强制下线，避免旧会话继续有效
+    d.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
+    return Response.json({ ok: true, password, nickname: target.nickname, number: target.number });
   }
 
   if (target.role === 'admin') return jsonError('不能对其他管理员执行该操作', 403);

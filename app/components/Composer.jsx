@@ -6,6 +6,7 @@ import Avatar from './Avatar';
 import ImageAttacher from './ImageAttacher';
 import { useToast } from './Feedback';
 import { IconLock, IconPlus, IconX } from './icons';
+import { GRADES } from '@/lib/grades';
 
 /**
  * 首页发帖框：可选标题，可切匿名。
@@ -17,6 +18,7 @@ export default function Composer({ me }) {
   const [title, setTitle] = useState('');
   const [titleOpen, setTitleOpen] = useState(false);
   const [anonymous, setAnonymous] = useState(false);
+  const [grade, setGrade] = useState(GRADES.includes(me?.grade) ? me.grade : '');
   const [images, setImages] = useState([]);
   const [busy, setBusy] = useState(false);
   const [pickerKey, setPickerKey] = useState(0);
@@ -36,6 +38,7 @@ export default function Composer({ me }) {
           images,
           title: titleOpen ? title : '',
           anonymous,
+          grade,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -103,6 +106,18 @@ export default function Composer({ me }) {
                 <IconPlus width={13} height={13} /> 标题
               </button>
             )}
+            <select
+              className={`composer-select${grade ? ' on' : ''}`}
+              value={grade}
+              onChange={(e) => setGrade(e.target.value)}
+              aria-label="年级（可选）"
+              title="年级（可选）"
+            >
+              <option value="">不限年级</option>
+              {GRADES.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
             <button
               type="button"
               className={`composer-tool${anonymous ? ' on' : ''}`}

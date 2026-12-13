@@ -70,7 +70,12 @@ export async function POST(req) {
   if (!target) return jsonError('对方不存在', 404);
   const a = Math.min(u.id, toId), b = Math.max(u.id, toId);
   const isFriend = !!d.prepare('SELECT 1 FROM friendships WHERE a_id = ? AND b_id = ?').get(a, b);
-  if (!isFriend) return jsonError('只有互为好友才能私信', 403);
+  // 管理员和用户之间不需要先加好友：给管理员发是临时会话，管理员也能直接联系任何人
+  const toAdmin = target.role === 'admin';
+  const fromAdmin = u.role === 'admin';
+  if (!isFriend && !toAdmin && !fromAdmin) {
+    return jsonError('只有互为好友才能私信（给管理员发消息不受此限制）', 403);
+  }
   const r = d.prepare('INSERT INTO messages (from_id,to_id,body,read_at,created_at) VALUES (?,?,?,0,?)')
     .run(u.id, toId, text, Date.now());
   return Response.json({ ok: true, id: Number(r.lastInsertRowid) });

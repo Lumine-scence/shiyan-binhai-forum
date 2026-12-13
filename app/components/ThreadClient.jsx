@@ -1,23 +1,28 @@
 'use client';
 
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import Avatar from './Avatar';
 import PostCard from './PostCard';
 import ImageAttacher from './ImageAttacher';
 import { useToast, useConfirm } from './Feedback';
-import { IconSend, IconEdit, IconTrash, IconChat } from './icons';
+import { IconSend, IconEdit, IconTrash, IconChat, IconHeart } from './icons';
 import { relTime } from '@/lib/format';
+import { GRADES } from '@/lib/grades';
 
 /**
  * 帖子详情：正文卡片 + 评论列表 + 评论框 + 编辑面板。
  * 评论与编辑都在客户端即时更新，不再整页刷新。
  */
-export default function ThreadClient({ post: initialPost, comments: initialComments, me, autoEdit = false }) {
+export default function ThreadClient({ post: initialPost, comments: initialComments, likers: initialLikers = [], me, autoEdit = false }) {
+  const router = useRouter();
   const toast = useToast();
   const confirmDialog = useConfirm();
 
   const [post, setPost] = useState(initialPost);
   const [comments, setComments] = useState(initialComments || []);
+  const [likers, setLikers] = useState(initialLikers || []);
 
   const [editing, setEditing] = useState(!!autoEdit && !!initialPost.canEdit);
   const [title, setTitle] = useState(initialPost.title || '');
@@ -25,11 +30,18 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
   const [images, setImages] = useState(initialPost.images || []);
   const [pinned, setPinned] = useState(!!initialPost.pinned);
   const [hidden, setHidden] = useState(!!initialPost.hidden);
+  const [grade, setGrade] = useState(initialPost.grade || '');
   const [imgKey, setImgKey] = useState(0);
   const [saving, setSaving] = useState(false);
 
   const [text, setText] = useState('');
+  const [cImages, setCImages] = useState([]);
+  const [pickerKey, setPickerKey] = useState(0);
+  const [replyToId, setReplyToId] = useState(0);
   const [sending, setSending] = useState(false);
+
+  const roots = comments.filter((c) => !c.parentId);
+  const childrenOf = (id) => comments.filter((c) => c.parentId === id);
 
   const admin = me?.role === 'admin';
   const muted = !!(me?.mutedUntil && me.mutedUntil > Date.now());
@@ -41,8 +53,25 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
     setImages(post.images || []);
     setPinned(!!post.pinned);
     setHidden(!!post.hidden);
+    setGrade(post.grade || '');
     setImgKey((k) => k + 1);
     setEditing(true);
+  }
+
+  async function removePost() {
+    const ok = await confirmDialog({
+      title: post.kind === 'poll' ? '删除这个投票？' : '删除这条帖子？',
+      desc: post.kind === 'poll' ? '选项和已投的票会一起删除，不可恢复。' : '评论与点赞会一起删除，不可恢复。',
+      confirmLabel: '删除',
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await fetch(`/api/posts/${post.id}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) { toast(data?.error || '删除失败'); return; }
+    toast('已删除');
+    router.push(post.kind === 'poll' ? '/polls' : '/');
+    router.refresh();
   }
 
   async function save(e) {
@@ -57,7 +86,7 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
       const res = await fetch(`/api/posts/${post.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, body, images, ...(admin ? { pinned, hidden } : {}) }),
+        body: JSON.stringify({ title, body, images, grade, ...(admin ? { pinned, hidden } : {}) }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -72,10 +101,10 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
     }
   }
 
-  async function sendComment(e) {
+  async function sendComment(e, target = null) {
     e?.preventDefault();
     const value = text.trim();
-    if (!value || sending) return;
+    if ((!value && cImages.length === 0) || sending) return;
     if (muted) {
       toast('你已被禁言，暂时不能评论');
       return;
@@ -85,7 +114,11 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
       const res = await fetch(`/api/posts/${post.id}/comments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body: value }),
+        body: JSON.stringify({
+          body: value,
+          images: cImages,
+          replyTo: target?.id || 0,
+        }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -93,11 +126,18 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
         return;
       }
       if (data.comment) {
-        setComments((list) => [...list, data.comment]);
+        const c = data.comment;
+        if (target) {
+          c.replyTo = { id: target.id, nickname: target.author.nickname, number: target.author.number };
+        }
+        setComments((list) => [...list, c]);
       }
       setText('');
+      setCImages([]);
+      setPickerKey((k) => k + 1);
+      setReplyToId(0);
       setPost((p) => ({ ...p, commentCount: (p.commentCount || 0) + 1 }));
-      toast('已发布评论');
+      toast(target ? '已回复' : '已发布评论');
     } finally {
       setSending(false);
     }
@@ -112,9 +152,116 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
       toast(data?.error || '删除失败');
       return;
     }
-    setComments((list) => list.filter((x) => x.id !== c.id));
-    setPost((p) => ({ ...p, commentCount: Math.max(0, (p.commentCount || 1) - 1) }));
+    const kids = comments.filter((x) => x.parentId === c.id).length;
+    setComments((list) => list.filter((x) => x.id !== c.id && x.parentId !== c.id));
+    setPost((p) => ({ ...p, commentCount: Math.max(0, (p.commentCount || 1) - 1 - kids) }));
     toast('评论已删除');
+  }
+
+  function renderComment(c, isReply = false) {
+    const kids = isReply ? [] : childrenOf(c.id);
+    const open = replyToId === c.id;
+    return (
+      <div
+        className={`comment${c.author.role === 'admin' ? ' comment-admin' : ''}${isReply ? ' comment-sub' : ''}`}
+        key={c.id}
+        id={`c-${c.id}`}
+      >
+        <Avatar
+          name={c.author.nickname}
+          number={c.author.number}
+          seed={c.author.avatarSeed}
+          size={isReply ? 26 : 32}
+          admin={c.author.role === 'admin'}
+          src={c.author.avatarPath}
+        />
+        <div className="comment-main">
+          <div className="comment-head">
+            <b>{c.author.nickname}</b>
+            {c.author.number > 0 && (
+              <span className="author-num">#{String(c.author.number).padStart(4, '0')}</span>
+            )}
+            <span className="muted small">{relTime(c.createdAt)}</span>
+            {c.canDelete && (
+              <button type="button" className="comment-del" onClick={() => removeComment(c)} aria-label="删除评论">
+                <IconTrash width={13} height={13} />
+              </button>
+            )}
+          </div>
+          <p className="comment-body">
+            {c.replyTo?.nickname && <span className="comment-at">@{c.replyTo.nickname} </span>}
+            {c.body}
+          </p>
+
+          {c.images?.length > 0 && (
+            <div className={`comment-images n-${Math.min(c.images.length, 3)}`}>
+              {c.images.map((src, i) => (
+                <a key={src} href={src} target="_blank" rel="noreferrer">
+                  <img src={src} alt={`评论配图 ${i + 1}`} loading="lazy" decoding="async" />
+                </a>
+              ))}
+            </div>
+          )}
+
+          <div className="comment-actions">
+            {me && (
+              <button
+                type="button"
+                className={`comment-act${open ? ' on' : ''}`}
+                onClick={() => {
+                  setReplyToId(open ? 0 : c.id);
+                  setText('');
+                  setCImages([]);
+                  setPickerKey((k) => k + 1);
+                }}
+              >
+                {open ? '取消回复' : '回复'}
+              </button>
+            )}
+          </div>
+
+          {open && (
+            <form className="comment-reply-form" onSubmit={(e) => sendComment(e, c)}>
+              <textarea
+                className="textarea"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={`回复 ${c.author.nickname}…`}
+                maxLength={500}
+                rows={2}
+                disabled={muted}
+                autoFocus
+              />
+              <div className="comment-compose-media">
+                <ImageAttacher
+                  key={`reply-${c.id}-${pickerKey}`}
+                  max={3}
+                  onChange={setCImages}
+                  disabled={sending}
+                />
+              </div>
+              <div className="comment-compose-foot">
+                <span className="small muted">{text.length}/500</span>
+                <button type="button" className="btn btn-sm" onClick={() => setReplyToId(0)}>取消</button>
+                <button
+                  type="submit"
+                  className="btn btn-sm btn-primary"
+                  disabled={sending || muted || (!text.trim() && cImages.length === 0)}
+                >
+                  <IconSend width={14} height={14} /> {sending ? '发送中…' : '回复'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {kids.length > 0 && (
+            <div className="comment-kids">
+              {kids.map((k) => renderComment(k, true))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -122,9 +269,12 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
       {canEdit && !editing && (
         <div className="thread-tools">
           <button type="button" className="btn btn-sm" onClick={startEdit}>
-            <IconEdit width={14} height={14} /> 编辑这条帖子
+            <IconEdit width={14} height={14} /> 编辑{post.kind === 'poll' ? '这个投票' : '这条帖子'}
           </button>
-          {admin && <span className="small muted">管理员可修改任意帖子的内容、配图、置顶与隐藏</span>}
+          <button type="button" className="btn btn-sm btn-danger" onClick={removePost}>
+            <IconTrash width={14} height={14} /> 删除
+          </button>
+          {admin && <span className="small muted">管理员可修改任意帖子，也能删除任意帖子</span>}
         </div>
       )}
 
@@ -160,6 +310,21 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
           </div>
 
           <div className="field">
+            <label className="label">年级（可选）</label>
+            <select
+              className={`composer-select${grade ? ' on' : ''}`}
+              value={grade}
+              onChange={(e) => setGrade(e.target.value)}
+              aria-label="年级（可选）"
+            >
+              <option value="">不限年级</option>
+              {GRADES.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field">
             <label className="label">配图（最多 4 张，自动压缩到 1MB 以下）</label>
             <ImageAttacher key={imgKey} max={4} initial={images} onChange={setImages} />
           </div>
@@ -188,12 +353,51 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
         </form>
       )}
 
-      <PostCard post={post} expanded />
+      <PostCard
+        post={post}
+        expanded
+        onChanged={(d) => {
+          if (Array.isArray(d?.likers)) setLikers(d.likers);
+          if (typeof d?.likeCount === 'number') setPost((p) => ({ ...p, likeCount: d.likeCount, liked: d.liked }));
+        }}
+      />
+
+      {likers.length > 0 && (
+        <section className="likers card" aria-label={`点赞的人，共 ${likers.length} 位`}>
+          <div className="likers-head">
+            <IconHeart width={14} height={14} />
+            <span>{likers.length} 人点赞</span>
+          </div>
+          <div className="likers-row">
+            {likers.map((p) => (
+              <Link
+                key={p.id}
+                href={`/u?n=${p.number}`}
+                className="liker"
+                title={`${p.nickname} #${String(p.number).padStart(4, '0')}`}
+              >
+                <Avatar
+                  name={p.nickname}
+                  number={p.number}
+                  seed={p.avatarSeed}
+                  size={30}
+                  admin={p.role === 'admin'}
+                  src={p.avatarPath}
+                />
+                <span className="liker-name">{p.nickname}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="section-head">
         <h2 className="section-title">
           <IconChat width={16} height={16} /> 评论 · {comments.length}
         </h2>
+        {roots.length > 0 && comments.length > roots.length && (
+          <span className="small muted">含 {comments.length - roots.length} 条回复</span>
+        )}
       </section>
 
       {comments.length === 0 ? (
@@ -202,33 +406,7 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
         </div>
       ) : (
         <div className="comment-list">
-          {comments.map((c) => (
-            <div className={`comment${c.author.role === 'admin' ? ' comment-admin' : ''}`} key={c.id}>
-              <Avatar
-                name={c.author.nickname}
-                number={c.author.number}
-                seed={c.author.avatarSeed}
-                size={32}
-                admin={c.author.role === 'admin'}
-                src={c.author.avatarPath}
-              />
-              <div className="comment-main">
-                <div className="comment-head">
-                  <b>{c.author.nickname}</b>
-                  {c.author.number > 0 && (
-                    <span className="author-num">#{String(c.author.number).padStart(4, '0')}</span>
-                  )}
-                  <span className="muted small">{relTime(c.createdAt)}</span>
-                  {c.canDelete && (
-                    <button type="button" className="comment-del" onClick={() => removeComment(c)} aria-label="删除评论">
-                      <IconTrash width={13} height={13} />
-                    </button>
-                  )}
-                </div>
-                <p className="comment-body">{c.body}</p>
-              </div>
-            </div>
-          ))}
+          {roots.map((c) => renderComment(c))}
         </div>
       )}
 
@@ -247,12 +425,22 @@ export default function ThreadClient({ post: initialPost, comments: initialComme
             rows={3}
             disabled={muted}
           />
+          <div className="comment-compose-media">
+            <ImageAttacher
+              key={`main-${pickerKey}`}
+              max={3}
+              onChange={setCImages}
+              disabled={sending}
+            />
+          </div>
           <div className="comment-compose-foot">
-            <span className="small muted">{text.length}/500</span>
+            <span className="small muted">
+              {text.length}/500{cImages.length > 0 ? ` · ${cImages.length} 张图` : ''}
+            </span>
             <button
               type="submit"
               className="btn btn-sm btn-primary"
-              disabled={sending || muted || !text.trim()}
+              disabled={sending || muted || (!text.trim() && cImages.length === 0)}
             >
               <IconSend width={14} height={14} /> {sending ? '发送中…' : '发表评论'}
             </button>

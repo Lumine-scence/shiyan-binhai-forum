@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { db } from '@/lib/db';
 import { currentUser } from '@/lib/auth';
 import { postRow } from '@/lib/data';
+import { normalizeKlass } from '@/lib/grades';
 import { relTime, padNumber } from '@/lib/format';
 import Avatar from '../../components/Avatar';
 import PostCard from '../../components/PostCard';
@@ -39,6 +40,11 @@ export default async function UserPage({ searchParams }) {
   `).all(target.id);
 
   const isMe = u?.id === target.id;
+  const isFriend = u
+    ? !!d.prepare('SELECT 1 FROM friendships WHERE a_id = ? AND b_id = ?')
+        .get(Math.min(u.id, target.id), Math.max(u.id, target.id))
+    : false;
+  const canDm = isFriend || target.role === 'admin' || u?.role === 'admin';
 
   return (
     <div className="shell">
@@ -62,12 +68,23 @@ export default async function UserPage({ searchParams }) {
             <p className="school-card-en">{padNumber(target.number)}</p>
             {target.bio && <p className="small muted" style={{ margin: '6px 0 0' }}>{target.bio}</p>}
             <p className="small muted" style={{ margin: '4px 0 0' }}>
-              {[target.grade, target.klass].filter(Boolean).join(' ')}
+              {[target.grade, normalizeKlass(target.klass)].filter(Boolean).join(' ')}
               {target.grade || target.klass ? ' · ' : ''}
               加入于 {relTime(target.created_at)}
             </p>
           </div>
-          {isMe && <Link href="/me" className="btn btn-sm">编辑资料</Link>}
+          {isMe ? (
+            <Link href="/me" className="btn btn-sm">编辑资料</Link>
+          ) : !u ? (
+            <Link href="/login?next=%2Fu" className="btn btn-sm">登录后私信</Link>
+          ) : canDm ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end' }}>
+              <Link href={`/messages?with=${target.id}`} className="btn btn-sm btn-primary">发私信</Link>
+              {!isFriend && <span className="small muted">和管理员聊天不用先加好友</span>}
+            </div>
+          ) : (
+            <Link href="/messages" className="btn btn-sm">加好友后私信</Link>
+          )}
         </div>
       </div>
 

@@ -92,6 +92,7 @@ export default function PostCard({ post, onChanged, expanded = false }) {
     if (!res.ok) { toast(data?.error || '操作失败'); return; }
     setLiked(data.liked);
     setLikeCount(data.likeCount);
+    onChanged?.(data);
   }
 
   async function vote(optionIds) {
@@ -142,6 +143,7 @@ export default function PostCard({ post, onChanged, expanded = false }) {
             {post.pinned && <span className="tag tag-brand">置顶</span>}
             {post.kind === 'poll' && <span className="tag tag-brand">投票</span>}
             {post.anonymous && <span className="tag tag-anon">匿名</span>}
+            {post.grade && <span className="tag tag-grade">{post.grade}</span>}
             {post.hidden && <span className="tag tag-danger">已隐藏</span>}
             {relTime(post.createdAt)}
             {post.editedAt > 0 && <span className="post-edited">已编辑</span>}

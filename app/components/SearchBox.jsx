@@ -49,6 +49,12 @@ export default function SearchBox({ initial = '' }) {
   function submit(e) {
     e.preventDefault();
     const q = value.trim();
+    // 隐藏彩蛋：输入 welovesybh 进入星空视图，不写入地址栏参数
+    if (q.toLowerCase() === 'welovesybh') {
+      setValue('');
+      router.push('/sky');
+      return;
+    }
     router.push(q ? `/?q=${encodeURIComponent(q)}` : '/');
   }
 

@@ -6,6 +6,7 @@ import { useState } from 'react';
 import Avatar from './Avatar';
 import AvatarUploader from './AvatarUploader';
 import { useToast, useConfirm } from './Feedback';
+import { GRADES, CLASSES, normalizeKlass } from '@/lib/grades';
 import { IconCheck, IconX, IconEdit, IconLogout, IconLock, IconShield } from './icons';
 
 const AVATAR_SEEDS = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -16,8 +17,8 @@ export default function MePanel({ user, stats }) {
   const confirm = useConfirm();
   const [nickname, setNickname] = useState(user.nickname);
   const [bio, setBio] = useState(user.bio || '');
-  const [grade, setGrade] = useState(user.grade || '');
-  const [klass, setKlass] = useState(user.klass || '');
+  const [grade, setGrade] = useState(GRADES.includes(user.grade) ? user.grade : '');
+  const [klass, setKlass] = useState(normalizeKlass(user.klass));
   const [seed, setSeed] = useState(user.avatarSeed);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -106,10 +107,35 @@ export default function MePanel({ user, stats }) {
         </div>
         {editing && (
           <div className="school-card-body" style={{ paddingTop: 0 }}>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-              <input className="input" value={grade} onChange={(e) => setGrade(e.target.value)} maxLength={20} placeholder="年级，如 高二" />
-              <input className="input" value={klass} onChange={(e) => setKlass(e.target.value)} maxLength={20} placeholder="班级，如 (2)班" />
+            <div className="me-school-row">
+              <label className="me-school-cell">
+                <span>年级</span>
+                <select className="input me-select" value={grade} onChange={(e) => setGrade(e.target.value)}>
+                  <option value="">未设置</option>
+                  {GRADES.map((g) => (
+                    <option key={g} value={g}>{g}</option>
+                  ))}
+                  {grade && !GRADES.includes(grade) && (
+                    <option value={grade}>{grade}（旧值，保存会清空）</option>
+                  )}
+                </select>
+              </label>
+              <label className="me-school-cell">
+                <span>班级</span>
+                <select className="input me-select" value={klass} onChange={(e) => setKlass(e.target.value)}>
+                  <option value="">未设置</option>
+                  {CLASSES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                  {klass && !CLASSES.includes(klass) && (
+                    <option value={klass}>{klass}（旧值）</option>
+                  )}
+                </select>
+              </label>
             </div>
+            <p className="small muted" style={{ margin: '0 0 10px' }}>
+              年级只能选初一到高三；填了年级后，广场的「同级」才能用。
+            </p>
             <div className="small muted" style={{ marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
               <span>选一个头像底色，或点左上角相机上传照片</span>
               {user.avatarPath && (
@@ -138,7 +164,7 @@ export default function MePanel({ user, stats }) {
               <button type="button" className="btn btn-sm btn-primary" onClick={save} disabled={busy}>
                 <IconCheck width={14} height={14} /> 保存
               </button>
-              <button type="button" className="btn btn-sm" onClick={() => { setEditing(false); setNickname(user.nickname); setBio(user.bio || ''); setSeed(user.avatarSeed); }}>
+              <button type="button" className="btn btn-sm" onClick={() => { setEditing(false); setNickname(user.nickname); setBio(user.bio || ''); setSeed(user.avatarSeed); setGrade(GRADES.includes(user.grade) ? user.grade : ''); setKlass(normalizeKlass(user.klass)); }}>
                 <IconX width={14} height={14} /> 取消
               </button>
             </>

@@ -6,13 +6,19 @@ import { useRouter } from 'next/navigation';
 import Avatar from './Avatar';
 import { useToast, useConfirm } from './Feedback';
 import { relTime, formatDateTime, padNumber } from '@/lib/format';
-import { IconUsers, IconGrid, IconMegaphone, IconSpark, IconShield, IconTrash, IconEdit } from './icons';
+import AdminBanners from './AdminBanners';
+import AdminFeedback from './AdminFeedback';
+import AdminLandmarks from './AdminLandmarks';
+import { IconUsers, IconGrid, IconMegaphone, IconSpark, IconShield, IconTrash, IconEdit, IconStar, IconMap, IconChat } from './icons';
 
 const TABS = [
   { key: 'users', label: '用户', Icon: IconUsers },
   { key: 'posts', label: '内容', Icon: IconGrid },
+  { key: 'feedback', label: '反馈', Icon: IconChat },
   { key: 'announce', label: '公告', Icon: IconMegaphone },
   { key: 'activity', label: '活动', Icon: IconSpark },
+  { key: 'banner', label: '轮播', Icon: IconStar },
+  { key: 'map', label: '地图', Icon: IconMap },
 ];
 
 const FOREVER = 4102444800000;
@@ -38,7 +44,7 @@ function snippet(text, n = 80) {
   return s.length > n ? `${s.slice(0, n)}…` : s;
 }
 
-export default function AdminPanel({ me, initialUsers, initialPosts, initialAnnouncements, initialActivities }) {
+export default function AdminPanel({ me, backupToken = '', initialUsers, initialPosts, initialAnnouncements, initialActivities }) {
   const router = useRouter();
   const toast = useToast();
   const confirm = useConfirm();
@@ -75,6 +81,8 @@ export default function AdminPanel({ me, initialUsers, initialPosts, initialAnno
 
   // ---------- 用户 ----------
   const [q, setQ] = useState('');
+  const [resetInfo, setResetInfo] = useState(null);
+  const [bToken, setBToken] = useState(backupToken);
   const quiet = q.trim();
   const shownUsers = quiet
     ? users.filter((u) => u.nickname.includes(quiet) || String(u.number).includes(quiet))
@@ -127,6 +135,45 @@ export default function AdminPanel({ me, initialUsers, initialPosts, initialAnno
     setUsers((list) => list.map((x) => (x.id === u.id ? { ...x, role } : x)));
     toast(promote ? '已设为管理员' : '已取消管理员');
     router.refresh();
+  }
+
+  async function resetPassword(u) {
+    const ok = await confirm({
+      title: `重置 ${u.nickname} 的密码？`,
+      desc: '会生成一个 8 位小写字母的新密码并显示给你，对方的旧密码立刻失效、同时被踢下线。',
+      confirmLabel: '重置密码',
+      danger: true,
+    });
+    if (!ok) return;
+    const data = await request('/api/admin/users', 'PATCH', { id: u.id, action: 'resetpwd' });
+    if (!data?.password) return;
+    setResetInfo({ nickname: u.nickname, number: u.number, password: data.password });
+    toast('密码已重置');
+    router.refresh();
+  }
+
+  async function regenBackupToken() {
+    const ok = await confirm({
+      title: '重新生成备份密钥？',
+      desc: '旧的密钥会立即失效，已经在用的自动备份脚本需要换成新密钥。',
+      confirmLabel: '重新生成',
+      danger: true,
+    });
+    if (!ok) return;
+    const data = await request('/api/admin/backup', 'POST');
+    if (!data?.token) return;
+    setBToken(data.token);
+    toast('新密钥已生成');
+  }
+
+  async function copyBackupToken() {
+    if (!bToken) return;
+    try {
+      await navigator.clipboard.writeText(bToken);
+      toast('密钥已复制');
+    } catch {
+      toast('复制失败，请手动选中');
+    }
   }
 
   // ---------- 帖子 ----------
@@ -254,6 +301,18 @@ export default function AdminPanel({ me, initialUsers, initialPosts, initialAnno
 
       {tab === 'users' && (
         <section>
+          {resetInfo && (
+            <div className="card pad admin-reset-result">
+              <div className="admin-form-head">
+                <IconShield width={16} height={16} />
+                <span>已重置 {resetInfo.nickname}（#{String(resetInfo.number).padStart(4, '0')}）的密码</span>
+              </div>
+              <p className="admin-reset-pwd">{resetInfo.password}</p>
+              <p className="small muted">这串只显示这一次，请复制后当面或私下告诉对方，让对方登录后立刻改掉。</p>
+              <button type="button" className="btn btn-sm" onClick={() => setResetInfo(null)}>知道了</button>
+            </div>
+          )}
+
           <div className="admin-toolbar">
             <input
               className="input"
@@ -293,6 +352,7 @@ export default function AdminPanel({ me, initialUsers, initialPosts, initialAnno
                       ) : (
                         <>
                           <button type="button" className="btn btn-sm" onClick={() => setRole(u, true)}>设为管理员</button>
+                          <button type="button" className="btn btn-sm" onClick={() => resetPassword(u)}>重置密码</button>
                           {u.deactivated ? (
                             <button type="button" className="btn btn-sm" onClick={() => setBan(u, false)}>解封</button>
                           ) : (
@@ -327,7 +387,11 @@ export default function AdminPanel({ me, initialUsers, initialPosts, initialAnno
                       {p.pinned && <span className="tag tag-brand">置顶</span>}
                       {p.hidden && <span className="tag tag-danger">已隐藏</span>}
                       {p.kind === 'poll' && <span className="tag">投票</span>}
-                      <span className="small muted">{p.authorNickname} · {relTime(p.createdAt)}</span>
+                      {p.anonymous && <span className="tag tag-anon">匿名</span>}
+                      <span className="small muted">
+                        {p.anonymous ? `真实发布人：${p.authorNickname} #${String(p.authorNumber).padStart(4, '0')}` : `${p.authorNickname} · `}
+                        {relTime(p.createdAt)}
+                      </span>
                     </div>
                     <Link href={`/t?id=${p.id}`} className="admin-post-title">
                       {p.title || snippet(p.body) || '（空）'}
@@ -468,6 +532,31 @@ export default function AdminPanel({ me, initialUsers, initialPosts, initialAnno
           </div>
         </section>
       )}
+
+      {tab === 'banner' && <AdminBanners />}
+
+      {tab === 'map' && <AdminLandmarks />}
+
+      {tab === 'feedback' && <AdminFeedback />}
+
+      <div className="card pad admin-backup">
+        <div className="admin-form-head">
+          <IconShield width={16} height={16} />
+          <span>数据备份</span>
+        </div>
+        <p className="small muted" style={{ margin: '0 0 8px' }}>
+          整站数据（含帖子、私信、上传的图片）都存在一个 SQLite 文件里，下载这一个文件就是一整份快照。
+        </p>
+        <div className="admin-backup-actions">
+          <a className="btn btn-sm btn-primary" href="/api/admin/backup" download>下载数据库快照</a>
+          <button type="button" className="btn btn-sm" onClick={copyBackupToken} disabled={!bToken}>复制备份密钥</button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={regenBackupToken}>重新生成密钥</button>
+        </div>
+        <p className="admin-backup-token">{bToken || '还没有密钥，点「重新生成密钥」生成一个'}</p>
+        <p className="small muted" style={{ margin: 0 }}>
+          自动备份脚本用这个密钥下载，不需要在脚本里写登录密码；重新生成后旧脚本要换新密钥。
+        </p>
+      </div>
 
       <p className="small muted" style={{ marginTop: 18, display: 'flex', alignItems: 'center', gap: 6 }}>
         <IconShield width={14} height={14} />

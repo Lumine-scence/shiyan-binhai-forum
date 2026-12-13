@@ -37,8 +37,9 @@ docker run -d --name sybh-forum \
 # 构建命令
 pnpm install && pnpm build
 
-# 启动命令
-node node_modules/next/dist/bin/next start -p $PORT -H 0.0.0.0
+# 启动命令（FORUM_DATA_DIR 必须显式带上，否则会落回家目录的旧库）
+FORUM_DATA_DIR=/root/.sybh-forum-data-v2 \
+  node node_modules/next/dist/bin/next start -p $PORT -H 0.0.0.0
 ```
 
 需要确认：
@@ -81,16 +82,22 @@ import Database from 'better-sqlite3';
 - [ ] 注册一个号，重启容器后账号还在（验证持久卷生效）
 - [ ] 管理员 `#0001` 的密码已从种子默认值改掉
 
-## 数据库备份
+## 数据库备份（每次发布前强制执行）
 
-SQLite 单文件，直接拷即可（WAL 模式下建议先 checkpoint）：
+**规矩：改完代码准备重新发布之前，先备份，再发布。** 线上的库在沙箱 `/root/.sybh-forum-data-v2`，
+不会被发布覆盖，但一旦启动命令漏了 `FORUM_DATA_DIR`，站点会静默切到旧目录，看起来就像数据全丢了
+（2026-12-13 实际发生过一次）。
+
+具体命令、校验方法和基线计数见 `README.md` 的「发布前必做：备份数据库」一节。
+
+本地单库场景也可以直接拷文件（WAL 模式下先 checkpoint）：
 
 ```bash
 node -e "const{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync(process.env.FORUM_DB_PATH||'./data/forum.db');d.exec('PRAGMA wal_checkpoint(TRUNCATE)');"
 cp data/forum.db backup-$(date +%F).db
 ```
 
-或挂个定时任务每天备份。
+**发布后立刻复核**：帖子数、最新发帖时间、管理员能否登录。三项都正常才算发完。
 
 ## 关于公网直连（不推荐）
 

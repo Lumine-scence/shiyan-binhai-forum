@@ -4,27 +4,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-const SLIDES = [
-  {
-    id: 'campus-gate',
-    tag: '校园名片',
-    title: '欣荣道 80 号\n红砖与蓝天的正午',
-    desc: '——门牌石前，毕业照的固定机位',
-    cta: { label: '看看校园', href: '/campus' },
-    image: '/img/campus-gate.jpg',
-    wide: true,
-  },
-  {
-    id: 'boards',
-    tag: '校园榜单',
-    title: '年度最佳教师\n等你来投票',
-    desc: '——为最想再上一节课的老师投一票',
-    cta: { label: '去投票', href: '/boards' },
-    gradient: 'linear-gradient(120deg, #04331a 0%, #00602c 45%, #00843d 100%)',
-  },
-];
 
-export default function HomeBanner() {
+
+export default function HomeBanner({ banners = [] }) {
   const router = useRouter();
   const [index, setIndex] = useState(0);
   const [drag, setDrag] = useState(0);
@@ -33,6 +15,7 @@ export default function HomeBanner() {
   const touch = useRef(null);
   const viewport = useRef(null);
   const moved = useRef(false);
+  const SLIDES = banners;
   const n = SLIDES.length;
 
   const go = (i) => setIndex(((i % n) + n) % n);
@@ -60,6 +43,8 @@ export default function HomeBanner() {
   }, [index, n, hover, dragging]);
 
   const translate = `calc(${-(100 * index)}% + ${drag}px)`;
+
+  if (!n) return null;
 
   return (
     <section
@@ -97,22 +82,20 @@ export default function HomeBanner() {
         <div className="hb-track" style={{ transform: `translate3d(${translate}, 0, 0)` }}>
           {SLIDES.map((s, i) => {
             const active = i === index;
-            const style = s.image
-              ? undefined
-              : { backgroundImage: s.gradient };
+            const style = s.image ? undefined : { backgroundImage: s.gradient || 'linear-gradient(120deg, #04331a, #00843d)' };
             return (
               <div
                 key={s.id}
-                className={`hb-slide${s.wide ? ' hb-wide' : ''}${s.image ? ' has-photo' : ''}`}
+                className={`hb-slide${i === 0 ? ' hb-wide' : ''}${s.image ? ' has-photo' : ''}`}
                 aria-hidden={!active}
                 role="link"
                 tabIndex={active ? 0 : -1}
-                aria-label={`${s.title.split('\n').join('，')}，${s.cta.label}`}
-                onClick={() => { if (active && !moved.current) router.push(s.cta.href); }}
+                aria-label={`${s.title.split('\n').join('，')}，${s.ctaLabel}`}
+                onClick={() => { if (active && !moved.current) router.push(s.ctaHref || '/'); }}
                 onKeyDown={(e) => {
                   if (active && (e.key === 'Enter' || e.key === ' ')) {
                     e.preventDefault();
-                    router.push(s.cta.href);
+                    router.push(s.ctaHref || '/');
                   }
                 }}
                 style={{
@@ -131,12 +114,12 @@ export default function HomeBanner() {
                 </div>
                 <Link
                   className="hb-cta"
-                  href={s.cta.href}
+                  href={s.ctaHref || '/'}
                   tabIndex={active ? 0 : -1}
                   onClick={(e) => { e.stopPropagation(); if (moved.current) e.preventDefault(); }}
                 >
                   <span className="hb-play" aria-hidden="true">▶</span>
-                  {s.cta.label}
+                  {s.ctaLabel}
                 </Link>
               </div>
             );

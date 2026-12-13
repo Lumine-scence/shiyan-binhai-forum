@@ -1,6 +1,7 @@
 import { db } from '@/lib/db';
 import { currentUser, jsonError, isAdmin } from '@/lib/auth';
-import { postRow } from '@/lib/data';
+import { postRow, postLikers, commentRows } from '@/lib/data';
+import { cleanGrade } from '@/lib/grades';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -37,18 +38,8 @@ export async function GET(req, ctx) {
   const u = currentUser();
   const post = loadPost(Number(id), u);
   if (!post) return jsonError('帖子不存在', 404);
-  const comments = db().prepare(`
-    SELECT c.*, u.nickname, u.number, u.avatar_seed, u.avatar_path, u.role
-    FROM comments c JOIN users u ON u.id = c.user_id
-    WHERE c.post_id = ? AND c.hidden = 0 ORDER BY c.created_at ASC
-  `).all(Number(id)).map((c) => ({
-    id: c.id,
-    body: c.body,
-    createdAt: c.created_at,
-    author: { id: c.user_id, nickname: c.nickname, number: c.number, avatarSeed: c.avatar_seed, avatarPath: c.avatar_path, role: c.role },
-    canDelete: !!u && (u.id === c.user_id || isAdmin(u)),
-  }));
-  return Response.json({ post, comments });
+  const comments = commentRows(Number(id), u);
+  return Response.json({ post, comments, likers: postLikers(Number(id)) });
 }
 
 // 编辑帖子：作者可改自己的；管理员可改任意帖子（含置顶、隐藏）
@@ -82,6 +73,10 @@ export async function PATCH(req, ctx) {
   if (body.images !== undefined) {
     sets.push('images = ?');
     args.push(JSON.stringify(nextImages));
+  }
+  if (body.grade !== undefined) {
+    sets.push('grade = ?');
+    args.push(cleanGrade(body.grade));
   }
   if (body.pinned !== undefined && admin) {
     sets.push('pinned = ?');

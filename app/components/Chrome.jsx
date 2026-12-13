@@ -38,8 +38,8 @@ export function TopBar({ user, badges = {} }) {
       <div className="topbar-inner m3-topbar-inner">
         <Link href="/" className="brand m3-brand" aria-label={`${SITE.name}首页`}>
           <span className="brand-mark m3-brand-mark">
-            <img src="/logos/emblem-128.png" alt={`${SITE.shortName}校徽`} className="logo-light" />
-            <img src="/logos/emblem-dark-128.png" alt="" aria-hidden="true" className="logo-dark" />
+            <img src="/logos/emblem-256.png" alt={`${SITE.shortName}校徽`} className="logo-light" />
+            <img src="/logos/emblem-dark-256.png" alt="" aria-hidden="true" className="logo-dark" />
           </span>
           <span className="brand-text">
             <span className="brand-name">{SITE.name}</span>

@@ -6,6 +6,7 @@ import Avatar from './Avatar';
 import ImageAttacher from './ImageAttacher';
 import { useToast } from './Feedback';
 import { IconLock } from './icons';
+import { GRADES } from '@/lib/grades';
 
 export default function ComposeClient({ me, muted = false }) {
   const router = useRouter();
@@ -13,6 +14,7 @@ export default function ComposeClient({ me, muted = false }) {
   const [body, setBody] = useState('');
   const [title, setTitle] = useState('');
   const [anonymous, setAnonymous] = useState(false);
+  const [grade, setGrade] = useState(GRADES.includes(me?.grade) ? me.grade : '');
   const [images, setImages] = useState([]);
   const [busy, setBusy] = useState(false);
   const [pickerKey, setPickerKey] = useState(0);
@@ -28,7 +30,7 @@ export default function ComposeClient({ me, muted = false }) {
       const res = await fetch('/api/posts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body: text, images, title, anonymous }),
+        body: JSON.stringify({ body: text, images, title, anonymous, grade }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) { toast(data?.error || '发布失败'); return; }
@@ -84,6 +86,18 @@ export default function ComposeClient({ me, muted = false }) {
 
         <div className="composer-foot">
           <div className="composer-tools">
+            <select
+              className={`composer-select${grade ? ' on' : ''}`}
+              value={grade}
+              onChange={(e) => setGrade(e.target.value)}
+              aria-label="年级（可选）"
+              title="年级（可选）"
+            >
+              <option value="">不限年级</option>
+              {GRADES.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
             <button
               type="button"
               className={`composer-tool${anonymous ? ' on' : ''}`}

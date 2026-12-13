@@ -1,6 +1,6 @@
 import { db } from '@/lib/db';
 import { currentUser, jsonError } from '@/lib/auth';
-import { notify } from '@/lib/data';
+import { notify, postLikers } from '@/lib/data';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,5 +24,5 @@ export async function POST(req, ctx) {
     if (post.user_id !== u.id) notify(post.user_id, 'like', `${u.nickname} 赞了你的帖子`, `/t?id=${postId}`);
   }
   const count = d.prepare('SELECT COUNT(*) AS c FROM likes WHERE post_id = ?').get(postId)?.c || 0;
-  return Response.json({ ok: true, liked, likeCount: count });
+  return Response.json({ ok: true, liked, likeCount: count, likers: postLikers(postId) });
 }

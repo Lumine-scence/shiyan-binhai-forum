@@ -51,8 +51,8 @@ export default async function LoginPage({ searchParams }) {
     <div className="welcome">
       <header className="welcome-bar">
         <div className="welcome-brand">
-          <img src="/logos/emblem-128.png" alt={`${SITE.shortName}校徽`} className="welcome-emblem logo-light" />
-          <img src="/logos/emblem-dark-128.png" alt="" aria-hidden="true" className="welcome-emblem logo-dark" />
+          <img src="/logos/emblem-256.png" alt={`${SITE.shortName}校徽`} className="welcome-emblem logo-light" />
+          <img src="/logos/emblem-dark-256.png" alt="" aria-hidden="true" className="welcome-emblem logo-dark" />
           <div className="welcome-brand-text">
             <strong>{SITE.name}</strong>
             <span>{SITE.shortName} · 校内</span>

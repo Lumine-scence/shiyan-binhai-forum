@@ -116,7 +116,7 @@ export default function MessagesClient({ me }) {
           </div>
         </div>
         <p className="muted small" style={{ margin: '6px 0 0' }}>
-          只有互为好友才能私信。
+          只有互为好友才能私信；管理员可以给任何人发消息，给管理员发消息也不用先加好友。
         </p>
       </div>
 
@@ -142,7 +142,13 @@ export default function MessagesClient({ me }) {
                     <b style={{ fontSize: 13.5 }}>{r.nickname}</b>
                     <span className="author-num small"> {padNumber(r.number)}</span>
                   </div>
-                  <button type="button" className="btn btn-sm btn-primary" onClick={() => addFriend(r.id)}>加好友</button>
+                  {r.role === 'admin' || me?.role === 'admin' ? (
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => router.push(`/messages?with=${r.id}`)}>
+                      发私信
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => addFriend(r.id)}>加好友</button>
+                  )}
                 </div>
               ))}
             </div>

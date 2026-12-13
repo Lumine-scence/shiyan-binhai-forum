@@ -1,30 +1,56 @@
 import { db } from '@/lib/db';
 import { seed } from '@/lib/seed';
+import { currentUser, isAdmin, publicUser, getSetting } from '@/lib/auth';
 import { SITE } from '@/lib/site';
-import CampusMap from '../../components/CampusMap';
+import CampusMapBlock from '../../components/CampusMapBlock';
+import CampusPhotos from '../../components/CampusPhotos';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: '校园地图' };
 
+function parseImages(raw) {
+  try {
+    const arr = JSON.parse(raw || '[]');
+    return Array.isArray(arr) ? arr.filter((s) => typeof s === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export default async function CampusPage() {
   seed();
-  const rows = db().prepare('SELECT * FROM landmarks ORDER BY ord, id').all();
-  const landmarks = rows.map((l) => ({ id: l.id, name: l.name, intro: l.intro, icon: l.icon, x: l.x, y: l.y }));
+  const d = db();
+  const u = currentUser();
+  const me = publicUser(u);
 
-  const photos = [
-    { src: '/img/campus-gate.jpg', cap: '校门与门牌石' },
-    { src: '/img/campus-district.jpg', cap: '校门全景' },
-    { src: '/img/campus-north-gate.jpg', cap: '航拍校园' },
-    { src: '/img/campus-lake.jpg', cap: '校园水景' },
-    { src: '/img/campus-motto.jpg', cap: '中庭主题雕塑' },
-    { src: '/img/campus-hall.jpg', cap: '报告厅' },
-    { src: '/img/campus-sports.jpg', cap: '田径运动场' },
-    { src: '/img/campus-life.jpg', cap: '学生活动' },
-    { src: '/img/campus-courts.jpg', cap: '室外球场' },
-    { src: '/img/campus-overview.jpg', cap: '小剧场' },
-    { src: '/img/campus-uniform.jpg', cap: '校服' },
-    { src: '/img/tianjin-shiyan.jpg', cap: '天津市实验中学本部' },
-  ];
+  const mapImage = getSetting('map_image', '/img/campus-aerial.jpg');
+  const landmarkRows = d.prepare('SELECT * FROM landmarks ORDER BY ord, id').all();
+  const landmarks = landmarkRows.map((l) => ({
+    id: l.id,
+    name: l.name,
+    intro: l.intro || '',
+    icon: l.icon,
+    x: l.x,
+    y: l.y,
+    ord: l.ord || 0,
+    image: l.image || '',
+    images: parseImages(l.images),
+    updatedAt: l.updated_at || 0,
+  }));
+
+  const photoRows = d.prepare(`
+    SELECT p.*, u.nickname, u.number
+    FROM campus_photos p LEFT JOIN users u ON u.id = p.user_id
+    ORDER BY p.created_at DESC, p.id DESC LIMIT 60
+  `).all();
+  const photos = photoRows.map((p) => ({
+    id: p.id,
+    imagePath: p.image_path,
+    caption: p.caption || '',
+    createdAt: p.created_at,
+    author: { nickname: p.nickname || '已注销', number: p.number || 0 },
+    canManage: !!u && (u.id === p.user_id || isAdmin(u)),
+  }));
 
   return (
     <div className="shell">
@@ -40,19 +66,15 @@ export default async function CampusPage() {
         </p>
       </div>
 
-      <CampusMap landmarks={landmarks} />
+      <CampusMapBlock landmarks={landmarks} mapImage={mapImage} editable={!!me} />
 
-      <section className="section-head">
-        <h2 className="section-title">校园实景</h2>
-      </section>
-      <div className="gallery">
-        {photos.map((p) => (
-          <figure key={p.src}>
-            <img src={p.src} alt={p.cap} loading="lazy" />
-            <figcaption>{p.cap}</figcaption>
-          </figure>
-        ))}
-      </div>
+      {landmarks.length === 0 && (
+        <div className="empty" style={{ padding: '24px 16px' }}>
+          <p className="muted">还没有地标。{me ? '点上面的「添加地标」，在地图上点一下就建好了。' : '登录后就能添加。'}</p>
+        </div>
+      )}
+
+      <CampusPhotos photos={photos} me={me} />
 
       <section className="section-head">
         <h2 className="section-title">学校信息</h2>

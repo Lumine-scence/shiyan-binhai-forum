@@ -1,6 +1,8 @@
 import { db } from '@/lib/db';
 import { currentUser, jsonError, isAdmin } from '@/lib/auth';
 
+const IMAGE_RE = /^\/(api\/images\/[A-Za-z0-9_-]{4,40}|img\/[\w./-]{1,80})$/;
+
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +24,15 @@ export async function PATCH(req, ctx) {
   }
   if (body.intro !== undefined) {
     d.prepare('UPDATE board_options SET intro = ? WHERE id = ?').run(String(body.intro).trim().slice(0, 80), opt.id);
+  }
+  if (body.image !== undefined) {
+    // 图片只有「添加这个候选的人」和「管理员」能换，榜单创建者不行
+    if (opt.created_by !== u.id && !isAdmin(u)) {
+      return jsonError('只有添加这个候选的人或管理员可以改图片', 403);
+    }
+    const image = body.image === null ? '' : String(body.image).trim();
+    if (image && !IMAGE_RE.test(image)) return jsonError('图片地址不合法');
+    d.prepare('UPDATE board_options SET image_path = ? WHERE id = ?').run(image || null, opt.id);
   }
   return Response.json({ ok: true });
 }

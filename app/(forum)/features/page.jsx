@@ -17,12 +17,16 @@ export default async function FeaturesPage() {
   const postCount = d.prepare('SELECT COUNT(*) AS c FROM posts WHERE hidden = 0').get()?.c || 0;
   const userCount = d.prepare('SELECT COUNT(*) AS c FROM users WHERE deactivated = 0').get()?.c || 0;
   const lmCount = d.prepare('SELECT COUNT(*) AS c FROM landmarks').get()?.c || 0;
+  const openFeedback = u?.role === 'admin'
+    ? d.prepare("SELECT COUNT(*) AS c FROM feedback WHERE status = 'open'").get()?.c || 0
+    : 0;
 
   const entries = [
     { href: '/boards', Icon: IconPodium, title: '榜单', desc: `${boardCount} 个进行中的榜，人人可提名、可投票`, badge: boardCount },
     { href: '/polls', Icon: IconPoll, title: '投票', desc: `${pollCount} 个投票，单选或多选，截止自动揭晓`, badge: pollCount },
     { href: '/campus', Icon: IconMap, title: '校园地图', desc: `${lmCount} 处地标导览，配校园实景图`, badge: lmCount },
-    { href: '/messages', Icon: IconChat, title: '私信', desc: '只有互为好友才能私聊，安全一点' },
+    { href: '/feedback', Icon: IconChat, title: '意见反馈', desc: u?.role === 'admin' ? `${openFeedback} 条待处理，点进去逐条看` : '想加什么功能、哪里不好用，直接说', badge: u?.role === 'admin' ? openFeedback : undefined },
+    { href: '/messages', Icon: IconChat, title: '私信', desc: '好友之间私聊，安全一点' },
     { href: '/announcements', Icon: IconMegaphone, title: '动态', desc: '公告、活动与我的消息' },
     { href: '/me', Icon: IconUsers, title: '个人中心', desc: '改昵称、换头像、看我的帖子' },
   ];

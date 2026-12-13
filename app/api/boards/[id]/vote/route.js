@@ -5,6 +5,8 @@ import { boardDetail } from '@/lib/data';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const QUOTA = 5;
+
 export async function POST(req, ctx) {
   const { id } = await ctx.params;
   const boardId = Number(id);
@@ -20,30 +22,30 @@ export async function POST(req, ctx) {
   if (!opt) return jsonError('候选不存在', 404);
 
   const now = Date.now();
+
   if (u) {
-    const existing = d.prepare('SELECT * FROM board_votes WHERE board_id = ? AND user_id = ?').get(boardId, u.id);
-    if (existing) {
-      if (existing.option_id === optionId) {
-        return Response.json({ ok: true, already: true, detail: boardDetail(boardId, u) });
-      }
-      d.prepare('UPDATE board_votes SET option_id = ?, created_at = ? WHERE id = ?').run(optionId, now, existing.id);
-      return Response.json({ ok: true, switched: true, detail: boardDetail(boardId, u) });
+    // 同一候选只能投一次；不同候选各投一票，最多 5 票
+    const mine = d.prepare('SELECT option_id FROM board_votes WHERE board_id = ? AND user_id = ?').all(boardId, u.id);
+    if (mine.some((r) => r.option_id === optionId)) {
+      return Response.json({ ok: true, already: true, detail: boardDetail(boardId, u) });
+    }
+    if (mine.length >= QUOTA) {
+      return jsonError(`这个榜单最多投 ${QUOTA} 票，先撤回一票再投`, 400);
     }
     d.prepare('INSERT INTO board_votes (board_id,option_id,user_id,created_at) VALUES (?,?,?,?)')
       .run(boardId, optionId, u.id, now);
     return Response.json({ ok: true, detail: boardDetail(boardId, u) });
   }
 
-  // 游客：用 clientToken 去重
+  // 游客：用 clientToken 去重，同样最多 5 票
   const token = String(body.clientToken || '').slice(0, 80);
   if (!token) return jsonError('缺少访客标识', 400);
-  const existing = d.prepare('SELECT * FROM board_votes WHERE board_id = ? AND client_token = ?').get(boardId, token);
-  if (existing) {
-    if (existing.option_id === optionId) {
-      return Response.json({ ok: true, already: true, detail: boardDetail(boardId, null) });
-    }
-    d.prepare('UPDATE board_votes SET option_id = ?, created_at = ? WHERE id = ?').run(optionId, now, existing.id);
-    return Response.json({ ok: true, switched: true, detail: boardDetail(boardId, null) });
+  const mine = d.prepare('SELECT option_id FROM board_votes WHERE board_id = ? AND client_token = ?').all(boardId, token);
+  if (mine.some((r) => r.option_id === optionId)) {
+    return Response.json({ ok: true, already: true, detail: boardDetail(boardId, null) });
+  }
+  if (mine.length >= QUOTA) {
+    return jsonError(`这个榜单最多投 ${QUOTA} 票，先撤回一票再投`, 400);
   }
   d.prepare('INSERT INTO board_votes (board_id,option_id,client_token,created_at) VALUES (?,?,?,?)')
     .run(boardId, optionId, token, now);

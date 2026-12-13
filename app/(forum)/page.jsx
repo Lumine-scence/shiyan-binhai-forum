@@ -8,6 +8,9 @@ import HomeBanner from '../components/HomeBanner';
 import SearchBox from '../components/SearchBox';
 import Composer from '../components/Composer';
 import PostCard from '../components/PostCard';
+import FeedFilters from '../components/FeedFilters';
+import { resolveSort, resolveRange, rangeSince, rangeLabel } from '@/lib/feed';
+import { isGrade } from '@/lib/grades';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +21,14 @@ export default async function HomePage({ searchParams }) {
   const me = publicUser(u);
   const d = db();
   const q = typeof sp.q === 'string' ? sp.q.trim() : '';
-  const sort = sp.sort === 'hot' ? 'hot' : 'latest';
+  const sort = resolveSort(sp.sort);
+  const range = resolveRange(sp.range);
+  const PAGE_SIZE = 30;
+  const pageRaw = Number(sp.page || 1);
+  const pageAsked = Number.isFinite(pageRaw) && pageRaw > 0 ? Math.floor(pageRaw) : 1;
+  const myGrade = isGrade(me?.grade) ? me.grade : '';
+  const gradeOnly = sort === 'grade';
+  const needGrade = gradeOnly && !myGrade;
 
   let where = 'WHERE p.hidden = 0';
   const params = [];
@@ -27,21 +37,77 @@ export default async function HomePage({ searchParams }) {
     where += ' AND (p.body LIKE ? OR p.title LIKE ? OR (p.anonymous = 0 AND u.nickname LIKE ?))';
     params.push(`%${q}%`, `%${q}%`, `%${q}%`);
   }
+  // 同级：只看同年级的帖子；没填年级时返回空并提示
+  if (gradeOnly && myGrade) {
+    where += ' AND p.grade = ?';
+    params.push(myGrade);
+  }
+  if (needGrade) where += ' AND 1 = 0';
+
+  const since = rangeSince(range);
+  if (since) {
+    where += ' AND p.created_at >= ?';
+    params.push(since);
+  }
+
   const order = sort === 'hot'
     ? 'ORDER BY (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) DESC, p.created_at DESC'
     : 'ORDER BY p.pinned DESC, p.created_at DESC';
 
+  // 总数用于算页数（where 里可能引用 u.nickname，所以同样要 JOIN）
+  const totalMatched = d.prepare(`
+    SELECT COUNT(*) AS c FROM posts p JOIN users u ON u.id = p.user_id ${where}
+  `).get(...params)?.c || 0;
+  const totalPages = Math.max(1, Math.ceil(totalMatched / PAGE_SIZE));
+  const curPage = Math.min(pageAsked, totalPages);
+  const offset = (curPage - 1) * PAGE_SIZE;
+
   const rows = d.prepare(`
     SELECT p.*, u.nickname, u.number, u.avatar_seed, u.avatar_path, u.role
     FROM posts p JOIN users u ON u.id = p.user_id
-    ${where} ${order} LIMIT 30
-  `).all(...params);
+    ${where} ${order} LIMIT ? OFFSET ?
+  `).all(...params, PAGE_SIZE, offset);
   const posts = rows.map((r) => postRow(r, u));
+
+  // 翻页链接：保留搜索/排序/时间范围，回到列表位置
+  const hrefFor = (p) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (sort !== 'latest') params.set('sort', sort);
+    if (range !== 'all') params.set('range', range);
+    if (p > 1) params.set('page', String(p));
+    const s = params.toString();
+    return s ? `/?${s}#feed` : '/#feed';
+  };
+
+  // 页码窗口：首尾 + 当前附近，中间用省略号
+  const pageNumbers = [];
+  if (totalPages > 1) {
+    const wanted = new Set([1, totalPages, curPage, curPage - 1, curPage + 1]);
+    const nums = [...wanted].filter((n) => n >= 1 && n <= totalPages).sort((a, b) => a - b);
+    let prev = 0;
+    for (const n of nums) {
+      if (prev && n - prev > 1) pageNumbers.push('…');
+      pageNumbers.push(n);
+      prev = n;
+    }
+  }
 
   const totalPosts = d.prepare('SELECT COUNT(*) AS c FROM posts WHERE hidden = 0').get()?.c || 0;
   const totalUsers = d.prepare('SELECT COUNT(*) AS c FROM users WHERE deactivated = 0').get()?.c || 0;
   const totalBoards = d.prepare("SELECT COUNT(*) AS c FROM boards WHERE status = 'active'").get()?.c || 0;
   const totalPolls = d.prepare('SELECT COUNT(*) AS c FROM polls').get()?.c || 0;
+
+  const banners = d.prepare('SELECT * FROM banners ORDER BY ord, id LIMIT 6').all().map((b) => ({
+    id: b.id,
+    tag: b.tag || '',
+    title: b.title,
+    desc: b.desc || '',
+    ctaLabel: b.cta_label || '查看',
+    ctaHref: b.cta_href || '/',
+    image: b.image || null,
+    gradient: b.gradient || null,
+  }));
 
   const hotBoards = d.prepare(`
     SELECT b.id, b.title, b.intro,
@@ -53,7 +119,7 @@ export default async function HomePage({ searchParams }) {
 
   return (
     <div className="shell">
-      {!q && <HomeBanner />}
+      {!q && <HomeBanner banners={banners} />}
 
       <SearchBox initial={q} />
 
@@ -93,18 +159,22 @@ export default async function HomePage({ searchParams }) {
       {!q && (
         <section className="section-head">
           <h2 className="section-title">{me ? `你好，${me.nickname}` : '校园广场'}</h2>
-          <div className="sort-switch" style={{ display: 'flex', gap: 6 }}>
-            <Link href="/?sort=latest" className={`btn btn-sm${sort === 'latest' ? ' btn-primary' : ' btn-ghost'}`}>最新</Link>
-            <Link href="/?sort=hot" className={`btn btn-sm${sort === 'hot' ? ' btn-primary' : ' btn-ghost'}`}>最热</Link>
-          </div>
         </section>
       )}
 
       {q && (
         <section className="section-head" style={{ marginTop: 8 }}>
-          <h2 className="section-title">「{q}」的搜索结果</h2>
+          <h2 className="section-title">「{q}」的搜索结果{range !== 'all' ? ` · ${rangeLabel(range)}` : ''}</h2>
           <Link href="/" className="small" style={{ color: 'var(--brand-text)', fontWeight: 600 }}>清除</Link>
         </section>
+      )}
+
+      <FeedFilters sort={sort} range={range} q={q} hasGrade={!!myGrade} />
+
+      {needGrade && (
+        <div className="notice" style={{ marginBottom: 12 }}>
+          你还没填写年级，没法只看同级。去<Link href="/me" style={{ color: 'var(--brand-text)', fontWeight: 600 }}>个人中心</Link>填一下，或者切回「最新」。
+        </div>
       )}
 
       {me && !q && <Composer me={me} />}
@@ -112,12 +182,48 @@ export default async function HomePage({ searchParams }) {
       {posts.length === 0 ? (
         <div className="empty">
           <img src="/logos/emblem-128.png" alt="" className="empty-seal" />
-          <p className="muted">{q ? '没有找到相关帖子' : '还没有帖子，来发第一条吧'}</p>
+          <p className="muted">
+            {needGrade
+              ? '填写年级后就能看到同级的帖子了'
+              : q
+                ? `没有找到${range === 'all' ? '' : rangeLabel(range) + '内的'}相关帖子`
+                : range === 'all'
+                  ? '还没有帖子，来发第一条吧'
+                  : `${rangeLabel(range)}还没有新帖子`}
+          </p>
         </div>
       ) : (
-        <div className="feed">
-          {posts.map((p) => <PostCard key={p.id} post={p} />)}
-        </div>
+        <>
+          <div className="feed" id="feed">
+            {posts.map((p) => <PostCard key={p.id} post={p} />)}
+          </div>
+
+          {totalPages > 1 && (
+            <nav className="pager" aria-label="分页">
+              {curPage > 1 ? (
+                <Link className="pg pg-nav" href={hrefFor(curPage - 1)} rel="prev">上一页</Link>
+              ) : (
+                <span className="pg pg-nav is-off" aria-disabled="true">上一页</span>
+              )}
+
+              {pageNumbers.map((n, i) => (
+                n === '…'
+                  ? <span className="pg pg-gap" key={`gap-${i}`} aria-hidden="true">…</span>
+                  : n === curPage
+                    ? <span className="pg is-current" key={n} aria-current="page">{n}</span>
+                    : <Link className="pg" key={n} href={hrefFor(n)}>{n}</Link>
+              ))}
+
+              {curPage < totalPages ? (
+                <Link className="pg pg-nav" href={hrefFor(curPage + 1)} rel="next">下一页</Link>
+              ) : (
+                <span className="pg pg-nav is-off" aria-disabled="true">下一页</span>
+              )}
+
+              <span className="pg pg-info">第 {curPage}/{totalPages} 页 · 共 {totalMatched} 条</span>
+            </nav>
+          )}
+        </>
       )}
 
       <section className="section-head">

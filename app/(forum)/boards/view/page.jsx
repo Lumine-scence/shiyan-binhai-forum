@@ -64,7 +64,7 @@ export default async function BoardPage({ searchParams }) {
         </div>
       )}
 
-      <BoardVotePanel board={detail} loggedIn={!!u} />
+      <BoardVotePanel board={detail} loggedIn={!!u} meId={u?.id || 0} isAdminMe={u?.role === 'admin'} />
       <div style={{ height: 16 }} />
     </div>
   );

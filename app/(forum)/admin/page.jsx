@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { currentUser, publicUser, isAdmin } from '@/lib/auth';
+import { currentUser, publicUser, isAdmin, getSetting } from '@/lib/auth';
 import { db } from '@/lib/db';
 import AdminPanel from '../../components/AdminPanel';
 
@@ -21,7 +21,7 @@ export default async function AdminPage() {
   }));
 
   const posts = d.prepare(`
-    SELECT p.id, p.title, p.body, p.kind, p.pinned, p.hidden, p.created_at,
+    SELECT p.id, p.title, p.body, p.kind, p.pinned, p.hidden, p.anonymous, p.created_at,
            u.nickname, u.number AS author_number
     FROM posts p JOIN users u ON u.id = p.user_id
     ORDER BY p.created_at DESC LIMIT 100
@@ -32,6 +32,7 @@ export default async function AdminPage() {
     kind: r.kind,
     pinned: !!r.pinned,
     hidden: !!r.hidden,
+    anonymous: !!r.anonymous,
     createdAt: r.created_at,
     authorNickname: r.nickname,
     authorNumber: r.author_number,
@@ -59,6 +60,7 @@ export default async function AdminPage() {
 
       <AdminPanel
         me={publicUser(u)}
+        backupToken={getSetting('backup_token', '')}
         initialUsers={users}
         initialPosts={posts}
         initialAnnouncements={announcements}

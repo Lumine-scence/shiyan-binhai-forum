@@ -62,6 +62,50 @@ pnpm start          # http://localhost:3210
 - 配色：主色 `#00843D`（实验绿，取自校徽与校服），红砖 `#A6402D` 作辅助
 - 校训：实事求是；校风 忠诚·报国·勤奋·进取；教风 敬业·爱生·严谨·探求；学风 勤学·善问·博闻·务实
 
+## 发布前必做：备份数据库（强制）
+
+线上真实数据在托管沙箱的 `/root/.sybh-forum-data-v2/forum.db`，**既不在版本库，也不会随发布上传**。
+每次改代码 / 样式 / 素材后重新发布之前，**必须先备份一份**；发布参数一旦写错（最典型的是漏掉
+`FORUM_DATA_DIR`），站点会静默回退到旧目录，表现为“数据丢了”。
+
+**方式一：日常自动备份（推荐，已在跑）**
+
+脚本 `C:\Users\Lumine\Documents\sybh-backup\backup-sybh.ps1`，计划任务 `SYBH-Forum-Backup` 开机后自动执行，
+快照落到 `%USERPROFILE%\OneDrive\sybh-backup\sybh-forum-<yyyy-MM-dd_HHmm>.db`，自动保留最近 30 份。
+
+**方式二：改动前手动补一份**
+
+```bash
+# Git Bash / macOS
+curl -s -c cj.txt "https://sybh-forum.app.workbuddy.host/?sharecode=QMOFVX7TEQ"
+curl -s -b cj.txt -o "sybh-forum-$(date +%Y-%m-%d_%H%M).db" \
+  "https://sybh-forum.app.workbuddy.host/api/admin/backup"
+```
+
+```powershell
+# PowerShell
+$s = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+Invoke-WebRequest "https://sybh-forum.app.workbuddy.host/?sharecode=QMOFVX7TEQ" -WebSession $s -UseBasicParsing | Out-Null
+Invoke-WebRequest "https://sybh-forum.app.workbuddy.host/api/admin/backup" -WebSession $s -OutFile "sybh-forum-$(Get-Date -Format yyyy-MM-dd_HHmm).db" -UseBasicParsing
+```
+
+**备份后必须验一下（防止拿到错误页或旧库）**
+
+```bash
+NODE_OPTIONS=--experimental-sqlite node -e "const{DatabaseSync}=require('node:sqlite');const d=new DatabaseSync('sybh-forum-xxx.db',{readOnly:true});console.log('users',d.prepare('select count(*) c from users').get().c,'posts',d.prepare('select count(*) c from posts').get().c,'comments',d.prepare('select count(*) c from comments').get().c)"
+```
+
+计数应与上一次记录持平或更大（2026-12-13 18:53 基线：511 用户 / 46 帖 / 108 评论）。明显变小就说明备份拿的是旧库，先别发布。
+
+**发布启动命令必须带数据目录**
+
+```
+FORUM_DATA_DIR=/root/.sybh-forum-data-v2 NODE_OPTIONS=--experimental-sqlite npm run start
+```
+
+`lib/db.js` 的查找顺序是 `FORUM_DATA_DIR → ~/.sybh-forum-data → 临时目录`，漏掉环境变量会命中
+12-05 遗留的旧目录，线上立刻“回到过去”。发布后顺手核一下帖子数与登录，确认还是真库。
+
 ## 部署
 
 见 `DEPLOY.md`。

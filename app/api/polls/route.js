@@ -1,5 +1,6 @@
 import { db } from '@/lib/db';
 import { currentUser, jsonError } from '@/lib/auth';
+import { cleanGrade } from '@/lib/grades';
 import { pollPayload } from '@/lib/data';
 
 export const runtime = 'nodejs';
@@ -58,11 +59,13 @@ export async function POST(req) {
   if (closesAt > now + 30 * 86400e3) return jsonError('截止时间最多 30 天内');
 
   const d = db();
-  const pid = Number(d.prepare('INSERT INTO posts (user_id,kind,body,title,created_at) VALUES (?,?,?,?,?)')
-    .run(u.id, 'poll', desc, title, now).lastInsertRowid);
+  const anonymous = body.anonymous ? 1 : 0;
+  const grade = cleanGrade(body.grade);
+  const pid = Number(d.prepare('INSERT INTO posts (user_id,kind,body,title,grade,anonymous,created_at) VALUES (?,?,?,?,?,?,?)')
+    .run(u.id, 'poll', desc, title, grade, anonymous, now).lastInsertRowid);
   const pollId = Number(d.prepare('INSERT INTO polls (post_id,mode,closes_at) VALUES (?,?,?)')
     .run(pid, mode, closesAt).lastInsertRowid);
   const insOpt = d.prepare('INSERT INTO poll_options (poll_id,label,ord) VALUES (?,?,?)');
   options.forEach((label, i) => insOpt.run(pollId, label, i));
-  return Response.json({ ok: true, postId: pid, pollId });
+  return Response.json({ ok: true, postId: pid, pollId, anonymous: !!anonymous });
 }

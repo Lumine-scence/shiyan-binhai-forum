@@ -89,7 +89,7 @@ export default async function AnnouncementsPage() {
                   style={{ display: 'block' }}
                 >
                   <div className="notice-card-head">
-                    <span className="tag">{n.kind === 'like' ? '赞' : n.kind === 'comment' ? '评论' : n.kind === 'friend' ? '好友' : '消息'}</span>
+                    <span className="tag">{n.kind === 'like' ? '赞' : n.kind === 'comment' ? '评论' : n.kind === 'friend' ? '好友' : n.kind === 'feedback' ? '反馈' : '消息'}</span>
                     {!n.read_at && <span className="notice-dot" aria-label="未读" />}
                     <span className="muted small" style={{ marginLeft: 'auto' }}>{relTime(n.created_at)}</span>
                   </div>
